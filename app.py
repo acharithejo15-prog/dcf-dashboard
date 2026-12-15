@@ -9,52 +9,188 @@ import yfinance as yf
 import streamlit as st
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io as pio
 from games import render_games_tab
 
 st.set_page_config(page_title="RiskWise DCF", layout="wide")
-st.markdown("""
+
+# ===============================================================
+# THEME: dark layout, tab bar, cards (all styling lives here)
+# ===============================================================
+PANEL, LINE, MUTED, TEXT, ACCENT = "#121826", "#1F2A3D", "#8B96A8", "#E6EAF2", "#00C48C"
+
+THEME_CSS = f"""
 <style>
-@keyframes fadeUp {
-    from { opacity: 0; transform: translateY(24px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
+:root {{ --bg:#0B0F17; --panel:{PANEL}; --line:{LINE}; --muted:{MUTED}; --text:{TEXT}; --accent:{ACCENT}; }}
+@keyframes fadeUp {{
+    from {{ opacity: 0; transform: translateY(16px); }}
+    to   {{ opacity: 1; transform: translateY(0); }}
+}}
+.stApp {{ background: var(--bg); }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+#MainMenu, footer {{ visibility: hidden; }}
+.block-container {{ padding-top: 1.4rem; max-width: 1320px; }}
+section[data-testid="stSidebar"] {{ background:#0E1420; border-right:1px solid var(--line); }}
 
-h1 {
-    animation: fadeUp 0.8s ease-out;
-    background: linear-gradient(90deg, #00C48C, #4facfe);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-}
+/* ---- Main tab bar: one clean underline nav ---- */
+div[data-baseweb="tab-list"] {{ gap:4px; border-bottom:1px solid var(--line); margin-bottom:10px; }}
+button[data-baseweb="tab"] {{ height:46px; padding:0 20px; background:transparent; color:var(--muted);
+    font-weight:600; border-radius:8px 8px 0 0; transition:color .15s, background .15s; }}
+button[data-baseweb="tab"]:hover {{ color:var(--text); background:var(--panel); }}
+button[data-baseweb="tab"][aria-selected="true"] {{ color:var(--accent); }}
+div[data-baseweb="tab-highlight"] {{ background:var(--accent); height:3px; }}
+div[data-baseweb="tab-border"] {{ display:none; }}
+/* Nested tabs (inside Learn) become small pills so they read as a second level */
+div[data-baseweb="tab-panel"] div[data-baseweb="tab-list"] {{ border-bottom:none; gap:8px; }}
+div[data-baseweb="tab-panel"] button[data-baseweb="tab"] {{ height:36px; padding:0 14px; border-radius:20px;
+    border:1px solid var(--line); font-size:.88rem; }}
+div[data-baseweb="tab-panel"] button[data-baseweb="tab"][aria-selected="true"] {{
+    background:rgba(0,196,140,.12); border-color:var(--accent); }}
+div[data-baseweb="tab-panel"] div[data-baseweb="tab-highlight"] {{ display:none; }}
 
-h2, h3 { animation: fadeUp 1s ease-out; }
+/* ---- Cards ---- */
+[data-testid="stPlotlyChart"], [data-testid="stDataFrame"] {{ background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; padding:8px; animation: fadeUp 0.8s ease-out; }}
+[data-testid="stMetric"] {{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }}
+[data-testid="stMetric"]:hover {{ transform: translateY(-3px); border-color:var(--accent);
+    box-shadow: 0 8px 24px rgba(0,196,140,0.2); }}
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] * {{ font-size:1.3rem !important; line-height:1.2 !important;
+    white-space:normal !important; overflow:visible !important; text-overflow:clip !important; }}
+[data-testid="stExpander"] {{ background:var(--panel); border:1px solid var(--line); border-radius:12px; }}
+h2, h3 {{ font-weight:700; letter-spacing:-.01em; margin-top:1.4rem; }}
 
-[data-testid="stMetric"] {
-    background: #1A1F2B;
-    border: 1px solid #2A3142;
-    border-radius: 12px;
-    padding: 16px;
-    animation: fadeUp 0.9s ease-out;
-    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-}
-[data-testid="stMetric"]:hover {
-    transform: translateY(-5px) scale(1.03);
-    border-color: #00C48C;
-    box-shadow: 0 8px 24px rgba(0, 196, 140, 0.25);
-}
+/* ---- Custom components ---- */
+.rw-brand {{ font-weight:800; font-size:1.05rem; letter-spacing:.02em; color:var(--text); margin-bottom:6px; }}
+.rw-brand span {{ color:var(--accent); }}
+.rw-home-title {{ text-align:center; font-size:3rem; font-weight:800; margin:10px 0 0 0;
+    background:linear-gradient(90deg,#00C48C,#4facfe); -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+    animation: fadeUp 0.8s ease-out; }}
+.rw-title {{ font-size:2rem; font-weight:800; line-height:1.15; color:var(--text); margin:4px 0 6px 0; }}
+.rw-title small {{ font-size:1rem; font-weight:600; color:var(--muted); margin-left:10px; }}
+.rw-kpis {{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin:14px 0 18px 0; }}
+.rw-kpi {{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }}
+.rw-kpi .lbl {{ color:var(--muted); font-size:.78rem; text-transform:uppercase; letter-spacing:.06em; }}
+.rw-kpi .val {{ font-size:1.7rem; font-weight:800; margin-top:4px; color:var(--text); }}
+.rw-kpi .sub {{ font-size:.82rem; margin-top:2px; color:var(--muted); }}
+@media (max-width: 800px) {{ .rw-kpis {{ grid-template-columns:repeat(2,1fr); }} }}
 
-[data-testid="stPlotlyChart"] { animation: fadeUp 1.2s ease-out; }
+/* ---- TOP NAV BAR (sticky, brand + tabs in one bar) ---- */
+.stApp {{ background: radial-gradient(1100px 420px at 50% -8%, rgba(0,196,140,.10), transparent 70%), var(--bg); }}
+header[data-testid="stHeader"] {{ background: var(--bg); }}
+div[data-baseweb="tab-list"] {{ position:sticky; top:3.75rem; z-index:99; align-items:center; gap:6px;
+    padding:8px 14px; margin-bottom:18px; background:rgba(14,20,32,.88); backdrop-filter:blur(12px);
+    border:1px solid var(--line); border-radius:16px; box-shadow:0 8px 28px rgba(0,0,0,.4); }}
+div[data-baseweb="tab-list"]::before {{ content:"RiskWise DCF"; font-weight:800; font-size:1.05rem; letter-spacing:.02em;
+    margin-right:22px; padding-right:22px; border-right:1px solid var(--line);
+    background:linear-gradient(90deg,#00C48C,#4facfe); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }}
+button[data-baseweb="tab"] {{ height:40px; padding:0 18px; border-radius:10px; }}
+button[data-baseweb="tab"][aria-selected="true"] {{ background:rgba(0,196,140,.14); color:var(--accent); }}
+div[data-baseweb="tab-highlight"] {{ display:none; }}
+/* nested tab rows (Learn / Games) stay simple, not sticky */
+div[data-baseweb="tab-panel"] div[data-baseweb="tab-list"] {{ position:static; background:none; backdrop-filter:none;
+    border:none; box-shadow:none; padding:0; margin-bottom:10px; }}
+div[data-baseweb="tab-panel"] div[data-baseweb="tab-list"]::before {{ content:none; margin:0; padding:0; border:none; }}
 
-/* Shrink the big text inside metric boxes */
-[data-testid="stMetricValue"],
-[data-testid="stMetricValue"] * {
-    font-size: 1.3rem !important;
-    line-height: 1.2 !important;
-    white-space: normal !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-}
+/* ---- Hero header + valuation range ---- */
+.rw-hero {{ display:flex; justify-content:space-between; align-items:center; gap:16px;
+    background:linear-gradient(135deg,#121826,#0F1B2B); border:1px solid var(--line); border-radius:16px;
+    padding:18px 24px; margin:4px 0 10px 0; animation: fadeUp .7s ease-out; }}
+.rw-hero .sub {{ color:var(--muted); font-size:.85rem; }}
+.rw-hero .px {{ font-size:2.1rem; font-weight:800; line-height:1.1; }}
+.rw-hero .chg {{ font-size:.95rem; font-weight:600; margin-top:2px; }}
+.rw-kpi {{ transition: transform .2s ease, border-color .2s ease; animation: fadeUp .7s ease-out; }}
+.rw-kpi:hover {{ transform: translateY(-3px); border-color: var(--accent); }}
+.rw-range {{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 20px 8px 20px; margin:0 0 18px 0; }}
+.rw-range .ttl {{ color:var(--muted); font-size:.78rem; text-transform:uppercase; letter-spacing:.06em; }}
+.rw-bar {{ position:relative; height:10px; margin:44px 12px 84px 12px; background:#1B2538; border-radius:6px; }}
+.rw-fill {{ position:absolute; top:0; height:10px; border-radius:6px; background:linear-gradient(90deg,#FF4B4B,#F5A623,#00C48C); opacity:.9; }}
+.rw-mk {{ position:absolute; top:-7px; width:4px; height:24px; border-radius:2px; transform:translateX(-50%); }}
+.rw-mk span {{ position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap; font-size:.78rem; font-weight:700; }}
+.rw-mk.up span {{ bottom:30px; }}
+.rw-mk.down span {{ top:30px; }}
+
+/* ---- Home page feature cards ---- */
+.rw-features {{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:30px auto 8px auto; max-width:980px; }}
+.rw-feature {{ background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px 20px; animation: fadeUp .9s ease-out; }}
+.rw-feature .ic {{ font-size:1.5rem; }}
+.rw-feature .tt {{ font-weight:700; margin-top:6px; }}
+.rw-feature .ds {{ color:var(--muted); font-size:.88rem; margin-top:4px; }}
+@media (max-width: 800px) {{ .rw-features {{ grid-template-columns:1fr; }} }}
 </style>
-""", unsafe_allow_html=True)
+"""
+st.markdown(THEME_CSS, unsafe_allow_html=True)
+
+# Make every Plotly chart (even ones that say template="plotly_dark") blend into the cards
+_t = pio.templates["plotly_dark"].layout
+_t.paper_bgcolor = "rgba(0,0,0,0)"
+_t.plot_bgcolor = "rgba(0,0,0,0)"
+_t.font.color = TEXT
+_t.xaxis.gridcolor = LINE
+_t.yaxis.gridcolor = LINE
+pio.templates.default = "plotly_dark"
+
+
+def brand():
+    st.markdown('<div class="rw-brand">Risk<span>Wise</span> DCF</div>', unsafe_allow_html=True)
+
+
+def company_title(name, tkr):
+    return f'<div class="rw-title">{name}<small>{tkr}</small></div>'
+
+
+def kpi_strip(price, fair_value, upside, fcf0, label, color):
+    """Always-visible summary above the tabs."""
+    up_color = ACCENT if upside >= 0 else "#FF4B4B"
+    st.markdown(
+        f"""
+<div class="rw-kpis">
+  <div class="rw-kpi"><div class="lbl">Current price</div><div class="val">&#36;{price:,.2f}</div></div>
+  <div class="rw-kpi" style="border-color:{color};"><div class="lbl">DCF fair value</div>
+       <div class="val" style="color:{color};">&#36;{fair_value:,.2f}</div><div class="sub">{label}</div></div>
+  <div class="rw-kpi"><div class="lbl">Upside / downside</div>
+       <div class="val" style="color:{up_color};">{upside:+.1%}</div></div>
+  <div class="rw-kpi"><div class="lbl">Free cash flow</div><div class="val">&#36;{fcf0 / 1e9:,.1f}B</div></div>
+</div>""",
+        unsafe_allow_html=True,
+    )
+
+
+def hero_card(name, tkr, px_now, day_chg, exch):
+    chg_html = ""
+    if day_chg is not None:
+        c = ACCENT if day_chg >= 0 else "#FF4B4B"
+        arrow = "▲" if day_chg >= 0 else "▼"
+        chg_html = f'<div class="chg" style="color:{c};">{arrow} {day_chg:+.2%} today</div>'
+    st.markdown(
+        f'<div class="rw-hero"><div><div class="rw-title">{name}<small>{tkr}</small></div>'
+        f'<div class="sub">{exch or ""}</div></div>'
+        f'<div style="text-align:right;"><div class="px">&#36;{px_now:,.2f}</div>{chg_html}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def valuation_range(bear, base, bull, px_now):
+    """Bear-to-bull fair value bar with the current price marked on it."""
+    vals = [bear, base, bull, px_now]
+    lo, hi = min(vals), max(vals)
+    pad = (hi - lo) * 0.12 or 1
+    lo, hi = lo - pad, hi + pad
+    pos = lambda v: (v - lo) / (hi - lo) * 100
+    st.markdown(
+        f"""
+<div class="rw-range"><div class="ttl">Fair value range (bear to bull) vs. current price</div>
+<div class="rw-bar">
+  <div class="rw-fill" style="left:{pos(bear):.1f}%; width:{pos(bull) - pos(bear):.1f}%;"></div>
+  <div class="rw-mk down" style="left:{pos(bear):.1f}%; background:#FF4B4B;"><span style="color:#FF4B4B;">Bear &#36;{bear:,.0f}</span></div>
+  <div class="rw-mk down" style="left:{pos(bull):.1f}%; background:#00C48C;"><span style="color:#00C48C;">Bull &#36;{bull:,.0f}</span></div>
+  <div class="rw-mk down" style="left:{pos(base):.1f}%; background:#4facfe;"><span style="color:#4facfe; top:56px;">Base &#36;{base:,.0f}</span></div>
+  <div class="rw-mk up" style="left:{pos(px_now):.1f}%; background:#FFFFFF;"><span style="color:#FFFFFF;">Price &#36;{px_now:,.0f}</span></div>
+</div></div>""",
+        unsafe_allow_html=True,
+    )
+
+
 # ---------------- Company search ----------------
 POPULAR = {
     "apple": "AAPL", "microsoft": "MSFT", "google": "GOOGL", "alphabet": "GOOGL",
@@ -81,7 +217,6 @@ def search_companies(query):
         out.append((POPULAR[query.lower()], query.title(), ""))
     return out
 
-st.title("RiskWise DCF")
 
 # ---------------- Page routing: home vs. analysis ----------------
 if "page" not in st.session_state:
@@ -99,6 +234,7 @@ def go_home():
 
 
 if st.session_state.page == "home":
+    st.markdown('<div class="rw-home-title">RiskWise DCF</div>', unsafe_allow_html=True)
     st.markdown(
         '<div style="text-align:center; margin:6px 0 22px 0; color:#9AA4B2; font-size:1.1rem;">'
         "Learn how a company is valued, and why. Type a company below to begin."
@@ -128,8 +264,21 @@ if st.session_state.page == "home":
         for col, (nm, tk) in zip(ex_cols, [("Apple", "AAPL"), ("Coca-Cola", "KO"), ("Nike", "NKE"), ("Nvidia", "NVDA")]):
             col.button(nm, key=f"ex_{tk}", on_click=go_analysis, args=(tk,), use_container_width=True)
 
+    st.markdown(
+        """
+<div class="rw-features">
+  <div class="rw-feature"><div class="ic">📊</div><div class="tt">Value it</div>
+    <div class="ds">Build a DCF from live cash flow data and see bear, base and bull cases.</div></div>
+  <div class="rw-feature"><div class="ic">🎲</div><div class="tt">Stress test it</div>
+    <div class="ds">Run thousands of simulations to see how fragile the valuation really is.</div></div>
+  <div class="rw-feature"><div class="ic">🎓</div><div class="tt">Learn why</div>
+    <div class="ds">Plain-English explanations that update as you change the assumptions.</div></div>
+</div>""",
+        unsafe_allow_html=True,
+    )
     st.caption("Educational tool using live Yahoo Finance data. Not investment advice.")
     st.stop()
+
 # ---------------- Scrolling ticker tape ----------------
 TAPE_SYMBOLS = {
     "^GSPC": "S&P 500", "^DJI": "DOW", "^IXIC": "NASDAQ",
@@ -171,8 +320,8 @@ if tape:
     st.markdown(
         """
 <style>
-.tape-wrap { overflow: hidden; background: #0A0E14; border: 1px solid #2A3142;
-             border-radius: 8px; padding: 10px 0; margin-bottom: 14px; }
+.tape-wrap { overflow: hidden; background: #0A0E14; border: 1px solid #1F2A3D;
+             border-radius: 10px; padding: 10px 0; margin-bottom: 14px; }
 .tape-track { display: inline-flex; white-space: nowrap; animation: tapeScroll 45s linear infinite; }
 .tape-wrap:hover .tape-track { animation-play-state: paused; }
 .tape-item { padding: 0 28px; font-size: 0.95rem; color: #FAFAFA; }
@@ -453,19 +602,22 @@ if vol is not None:
 
 st.toast(f"{ticker}: {label}", icon=icon)
 
-st.markdown(
-    f'<div style="border-left:6px solid {color}; background:#1A1F2B; padding:16px 20px; border-radius:10px; margin:12px 0;">'
+# The banner is built here but shown inside the Overview tab (see below)
+verdict_html = (
+    f'<div style="border-left:6px solid {color}; background:#121826; border-top:1px solid #1F2A3D; '
+    f'border-right:1px solid #1F2A3D; border-bottom:1px solid #1F2A3D; padding:16px 20px; border-radius:12px; margin:12px 0;">'
     f'<div style="font-size:1.3rem; font-weight:700; color:{color};">{icon} What the model shows: {label}</div>'
     f'<div style="margin-top:6px; color:#FAFAFA;">{verdict_text}</div>'
     f'{extra_html}'
     '<div style="margin-top:12px; font-size:0.8rem; color:#9AA4B2;">'
     'Educational model output based on the assumptions in the sidebar. Volatility is based on the past year and does not predict the future. '
     'Not investment advice and no guarantee of future results.</div>'
-    '</div>',
-    unsafe_allow_html=True,
+    '</div>'
 )
 
-st.subheader(f"{info.get('longName', ticker)} ({ticker})")
+_prev = info.get("regularMarketPreviousClose") or info.get("previousClose")
+_day_chg = (price / _prev - 1) if _prev else None
+hero_card(info.get("longName", ticker), ticker, price, _day_chg, info.get("fullExchangeName") or info.get("exchange"))
 # ---------------- Sector badge + "About" popup ----------------
 SECTOR_STYLE = {
     "Technology": ("#4facfe", "💻", "Companies that make software, chips, hardware, and internet services. Often high growth, but sensitive to interest rates and shifts in technology."),
@@ -638,19 +790,20 @@ def clean_num(value):
         return None
 
 
+# Summary strip that stays visible above every tab
+kpi_strip(price, fair_value, upside, fcf0, label, color)
+if bear_val is not None:
+    valuation_range(bear_val, fair_value, bull_val, price)
+
 tab_overview, tab_learn, tab_risk, tab_sent, tab_games = st.tabs(
-    ["📊 Overview", "🎓 Learn", "🎲 Risk", "💬 Sentiment","🎮 Games"]
+    ["📊 Overview", "🎓 Learn", "🎲 Risk", "💬 Sentiment", "🎮 Games"]
 )
 
 # ===============================================================
 # OVERVIEW TAB
 # ===============================================================
 tab_overview.__enter__()
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Current price", f"${price:,.2f}")
-c2.metric("DCF fair value", f"${fair_value:,.2f}")
-c3.metric("Upside / downside", f"{upside:+.1%}")
-c4.metric("Latest FCF", f"${fcf0 / 1e9:,.1f}B")
+st.markdown(verdict_html, unsafe_allow_html=True)
 st.caption(
     f"Risk-free rate (10Y Treasury): {rf:.2%} | Beta: {beta:.2f} | "
     f"CAPM-suggested discount rate: {suggested_wacc:.2%} | Net debt: ${net_debt / 1e9:,.1f}B"
@@ -756,7 +909,8 @@ else:
         st.markdown(
             f"""
             <a href="{_html.escape(item['link'])}" target="_blank" style="text-decoration:none;">
-              <div style="border-left:5px solid #4facfe; background:#1A1F2B; padding:12px 16px;
+              <div style="border-left:5px solid #4facfe; background:#121826; border:1px solid #1F2A3D;
+                          border-left:5px solid #4facfe; padding:12px 16px;
                           border-radius:10px; margin-bottom:10px;">
                 <div style="color:#FAFAFA; font-weight:600; font-size:1rem;">{_html.escape(item['title'])}</div>
                 <div style="color:#9AA4B2; font-size:0.8rem; margin-top:4px;">
@@ -800,8 +954,11 @@ fig_scen.update_layout(title="Fair value by scenario", yaxis_title="$ per share"
 right.plotly_chart(fig_scen, use_container_width=True, key="scenario_chart")
 
 # ---------------------------------------------------------------
-# 6. SENSITIVITY HEATMAP: WACC vs terminal growth
+# 6 + 8. SENSITIVITY HEATMAP and HISTORICAL FCF, side by side
 # ---------------------------------------------------------------
+hm_col, fcf_col = st.columns([3, 2])
+
+hm_col.__enter__()
 st.subheader("Sensitivity: fair value across WACC and terminal growth")
 wacc_range = np.round(np.arange(wacc - 0.02, wacc + 0.0201, 0.005), 4)
 tg_range = np.round(np.arange(max(terminal_g - 0.01, 0), terminal_g + 0.0101, 0.005), 4)
@@ -822,14 +979,14 @@ fig_heat = px.imshow(
 )
 fig_heat.update_layout(height=420)
 st.plotly_chart(fig_heat, use_container_width=True, key="heatmap_chart")
+hm_col.__exit__(None, None, None)
 
-# ---------------------------------------------------------------
-# 8. HISTORICAL FCF
-# ---------------------------------------------------------------
+fcf_col.__enter__()
 st.subheader("Historical free cash flow")
 fig_fcf = px.bar(x=fcf_hist.index.year, y=fcf_hist.values / 1e9, labels={"x": "Year", "y": "FCF ($B)"})
-fig_fcf.update_layout(height=320)
+fig_fcf.update_layout(height=420)
 st.plotly_chart(fig_fcf, use_container_width=True, key="fcf_history_chart")
+fcf_col.__exit__(None, None, None)
 
 with st.expander("How this model works"):
     st.markdown(
@@ -903,7 +1060,7 @@ else:
 
     fig_mc = px.histogram(x=results, nbins=60, labels={"x": "Fair value per share ($)"})
     fig_mc.add_vline(x=price, line_dash="dash", line_color="red", annotation_text="Current price")
-    fig_mc.add_vline(x=p50, line_color="black", annotation_text="Median")
+    fig_mc.add_vline(x=p50, line_color="white", annotation_text="Median")
     fig_mc.update_layout(height=380, showlegend=False)
     st.plotly_chart(fig_mc, use_container_width=True, key="monte_carlo_chart")
 tab_risk.__exit__(None, None, None)
@@ -1119,8 +1276,9 @@ if signals:
 
     st.markdown(
         f"""
-        <div style="border-left: 6px solid {v_color}; background: #1A1F2B;
-                    padding: 16px 20px; border-radius: 10px; margin: 12px 0;">
+        <div style="border-left: 6px solid {v_color}; background: #121826; border-top:1px solid #1F2A3D;
+                    border-right:1px solid #1F2A3D; border-bottom:1px solid #1F2A3D;
+                    padding: 16px 20px; border-radius: 12px; margin: 12px 0;">
             <div style="font-size: 1.1rem; font-weight: 700; color: {v_color};">Hype vs. valuation</div>
             <div style="margin-top: 6px; color: #FAFAFA;">{v_text}</div>
             <div style="margin-top: 8px; font-size: 0.8rem; color: #9AA4B2;">
