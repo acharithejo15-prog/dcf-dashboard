@@ -3,6 +3,7 @@ DCF Valuation & Risk Dashboard
 Run with:  streamlit run app.py
 """
 
+import time
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -342,10 +343,53 @@ st.caption("Live data from Yahoo Finance. For educational purposes, not investme
 # ---------------------------------------------------------------
 # 1. DATA: pull live market data and financial statements
 # ---------------------------------------------------------------
-@st.cache_data(ttl=3600)
-def load_data(ticker):
+def _fetch_info(ticker):
+    """Company info from Yahoo, retried, with a backup source for sector/industry."""
     t = yf.Ticker(ticker)
-    return t.cashflow, t.info
+    info = {}
+    for attempt in range(3):
+        try:
+            info = dict(t.get_info() or {})
+        except Exception:
+            info = {}
+        if info.get("sector") or info.get("longName"):
+            break
+        time.sleep(1.0 + attempt)
+    if not info.get("sector"):  # backup: Yahoo's search results often carry sector and industry
+        try:
+            for r in yf.Search(ticker, max_results=5).quotes:
+                if r.get("symbol", "").upper() == ticker.upper():
+                    info.setdefault("sector", r.get("sectorDisp") or r.get("sector"))
+                    info.setdefault("industry", r.get("industryDisp") or r.get("industry"))
+                    info.setdefault("longName", r.get("longname") or r.get("shortname"))
+                    break
+        except Exception:
+            pass
+    return info
+
+
+@st.cache_data(ttl=3600)
+def _info_cached(ticker):
+    info = _fetch_info(ticker)
+    if not info.get("sector"):
+        raise ValueError("incomplete info, do not cache")  # exceptions are never cached
+    return info
+
+
+def load_info(ticker):
+    try:
+        return _info_cached(ticker)
+    except Exception:
+        return _fetch_info(ticker)  # incomplete result is shown but not remembered
+
+
+@st.cache_data(ttl=3600)
+def _cashflow(ticker):
+    return yf.Ticker(ticker).cashflow
+
+
+def load_data(ticker):
+    return _cashflow(ticker), load_info(ticker)
 
 
 @st.cache_data(ttl=3600)
