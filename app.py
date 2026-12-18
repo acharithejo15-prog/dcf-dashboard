@@ -12,6 +12,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import plotly.io as pio
 from games import render_games_tab
+from folio import render_folio_tab
 
 st.set_page_config(page_title="RiskWise DCF", layout="wide")
 
@@ -839,8 +840,8 @@ kpi_strip(price, fair_value, upside, fcf0, label, color)
 if bear_val is not None:
     valuation_range(bear_val, fair_value, bull_val, price)
 
-tab_overview, tab_learn, tab_risk, tab_sent, tab_games = st.tabs(
-    ["📊 Overview", "🎓 Learn", "🎲 Risk", "💬 Sentiment", "🎮 Games"]
+tab_overview, tab_learn, tab_risk, tab_sent, tab_games, tab_folio = st.tabs(
+    ["📊 Overview", "🎓 Learn", "🎲 Risk", "💬 Sentiment", "🎮 Games", "💼 Folio"]
 )
 
 # ===============================================================
@@ -1566,3 +1567,10 @@ tab_learn.__exit__(None, None, None)
 tab_games.__enter__()
 render_games_tab()
 tab_games.__exit__(None, None, None)
+
+# ===============================================================
+# FOLIO TAB (portfolio analysis, lives in folio.py)
+# ===============================================================
+tab_folio.__enter__()
+render_folio_tab()
+tab_folio.__exit__(None, None, None)
