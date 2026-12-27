@@ -15,7 +15,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 from games import render_games_tab
 
-st.set_page_config(page_title="RiskWise", page_icon="📈", layout="wide")
+st.set_page_config(page_title="RiskWise", page_icon=str(__import__("pathlib").Path(__file__).with_name("riskwise_icon.png")), layout="wide")
 
 # ===============================================================
 # THEME: dark layout, cards, big top navigation bar
@@ -133,23 +133,105 @@ pio.templates.default = "plotly_dark"
 # ===============================================================
 # TOP NAVIGATION BAR
 # ===============================================================
-NAV_ITEMS = [("Overview", "📊"), ("Learn", "🎓"), ("Risk", "🎲"), ("Sentiment", "💬"), ("Games", "🎮")]
-if "nav" not in st.session_state:
-    st.session_state.nav = "Overview"
+import base64
+from pathlib import Path
+
+DCF_TABS = [("Overview", "📊"), ("Learn", "🎓"), ("Risk", "🎲"), ("Sentiment", "💬"), ("Games", "🎮")]
+FOLIO_TABS = [("Overview", "📊"), ("Risk Score", "🎯"), ("Risk", "📉"), ("Diversification", "🧩"), ("Explore", "🔭")]
+for _k, _v in {"tool": "home", "dcf_tab": "Overview", "folio_tab": "Overview"}.items():
+    st.session_state.setdefault(_k, _v)
+
+st.markdown("""<style>
+.st-key-subnav { border-bottom:1px solid #1F2A3D; margin:-8px 0 18px 0; padding-bottom:10px; }
+.st-key-subnav button { border-radius:20px; }
+.st-key-home_dcf, .st-key-home_folio { background:#121826; border:1px solid #1F2A3D; border-radius:16px; padding:22px; }
+.st-key-home_folio { border-color:rgba(124,108,255,.45); }
+</style>""", unsafe_allow_html=True)
 
 
-def go_nav(name):
-    st.session_state.nav = name
+def logo_img(height):
+    f = Path(__file__).with_name("riskwise_logo.png")
+    if not f.exists():
+        return '<b style="font-size:1.4rem;">RiskWise</b>'
+    data = base64.b64encode(f.read_bytes()).decode()
+    return f'<img alt="RiskWise" src="data:image/png;base64,{data}" style="height:{height}px; max-width:100%; object-fit:contain;">'
 
 
+def open_tool(name):
+    st.session_state.tool = name
+
+
+def open_tab(key, name):
+    st.session_state[key] = name
+
+
+def kind(active):
+    return "primary" if active else "secondary"
+
+
+tool = st.session_state.tool
 with st.container(key="topnav"):
-    _cols = st.columns(len(NAV_ITEMS) + 2)
-    _cols[0].markdown('<div class="rw-navbrand">Risk<span>Wise</span></div>', unsafe_allow_html=True)
-    for _col, (_name, _icon) in zip(_cols[1:-1], NAV_ITEMS):
-        _col.button(f"{_icon} {_name}", key=f"nav_{_name}", on_click=go_nav, args=(_name,),
-                    type="primary" if st.session_state.nav == _name else "secondary")
-    _cols[-1].button("💼 Folio", key="nav_Folio", on_click=go_nav, args=("Folio",),
-                     type="primary" if st.session_state.nav == "Folio" else "secondary")
+    c = st.columns(4)
+    c[0].markdown(logo_img(42), unsafe_allow_html=True)
+    c[1].button("📈 DCF", key="app_dcf", on_click=open_tool, args=("dcf",), type=kind(tool == "dcf"))
+    c[2].button("💼 Folio", key="nav_Folio", on_click=open_tool, args=("folio",), type=kind(tool == "folio"))
+    c[3].button("🏠 Home", key="app_home", on_click=open_tool, args=("home",))
+
+# Subtabs only exist after a tool has been chosen
+if tool != "home":
+    tabs = DCF_TABS if tool == "dcf" else FOLIO_TABS
+    state_key = f"{tool}_tab"
+    with st.container(key="subnav"):
+        for col, (name, icon) in zip(st.columns(len(tabs)), tabs):
+            col.button(f"{icon} {name}", key=f"sub_{tool}_{name}", on_click=open_tab, args=(state_key, name),
+                       type=kind(st.session_state[state_key] == name), use_container_width=True)
+
+
+def render_home():
+    st.markdown(f'<div style="text-align:center; margin:30px 0 8px 0;">{logo_img(120)}</div>'
+                '<h3 style="text-align:center;">What would you like to analyze?</h3>', unsafe_allow_html=True)
+    _, a, b, _ = st.columns([1, 3, 3, 1], gap="medium")
+    with a, st.container(key="home_dcf"):
+        st.markdown("### 📈 DCF\nWhat is one company worth? Value it, stress test it and learn why.")
+        st.button("Open DCF", on_click=open_tool, args=("dcf",), type="primary", use_container_width=True)
+    with b, st.container(key="home_folio"):
+        st.markdown("### 💼 Folio\nHow risky is your whole portfolio? Get a score out of 100.")
+        st.button("Open Folio", on_click=open_tool, args=("folio",), type="primary", use_container_width=True)
+    st.caption("Educational tool using Yahoo Finance data. Not investment advice.")
+
+
+def render_risk_score(table, vol, dd, beta, avg_corr, n):
+    """0 = calm, 100 = very risky."""
+    scale = lambda x, lo, hi: float(np.clip((x - lo) / (hi - lo), 0, 1))
+    stocks = table[table["Sector"] != "ETF / Fund"]
+    conc = float((stocks["Weight"] ** 2).sum())
+    if n > 1:
+        corr_part = scale(avg_corr, 0.2, 0.8)
+    else:
+        corr_part = 1.0 if len(stocks) else 0.0
+    parts = [
+        ("Volatility", 35, scale(vol, 0.08, 0.35), f"{vol:.1%} a year"),
+        ("Worst drawdown", 25, scale(abs(dd), 0.10, 0.50), f"{dd:.1%}"),
+        ("Market sensitivity (beta)", 15, scale(beta, 0.5, 1.5), f"{beta:.2f}"),
+        ("Single-stock concentration", 15, scale(conc, 0.05, 0.50), "funds not counted"),
+        ("Holdings moving together", 10, corr_part, f"{avg_corr:.2f} correlation" if n > 1 else "one holding"),
+    ]
+    score = round(sum(pts * x for _, pts, x, _ in parts))
+    label, color = [("Low risk", GREEN), ("Moderate risk", BLUE), ("High risk", "#F5A623"),
+                    ("Very high risk", RED)][min(score // 25, 3)]
+    left, right = st.columns([2, 3], gap="large")
+    with left:
+        fig = go.Figure(go.Indicator(mode="gauge+number", value=score, number={"suffix": " / 100"},
+                                     gauge={"axis": {"range": [0, 100]}, "bar": {"color": color}}))
+        fig.update_layout(height=300, margin=dict(l=30, r=30, t=30, b=10))
+        st.plotly_chart(fig, use_container_width=True)
+        st.markdown(f'<h3 style="color:{color}; text-align:center;">{label}</h3>', unsafe_allow_html=True)
+    with right:
+        st.markdown("**What makes up your score**")
+        for name, pts, x, reading in parts:
+            st.progress(x, text=f"{name}: {pts * x:.0f} of {pts} points ({reading})")
+    st.caption("Higher means riskier. This is RiskWise's own educational formula based on past prices, not an industry "
+               "standard. All ETFs and funds are treated as diversified, even narrow ones.")
 
 
 # ===============================================================
@@ -231,7 +313,7 @@ def note(text, color=BLUE):
 def render_folio():
     st.markdown(FOLIO_CSS, unsafe_allow_html=True)
     st.markdown(
-        '<div class="rw-folio-banner"><div><h1>RiskWise Folio</h1>'
+        '<div class="rw-folio-banner"><div><h1>Folio</h1>'
     "<p>See how your whole portfolio performs, how risky it is, and how diversified it really is.</p></div>"
     '<div class="rw-chips"><span>Free</span><span>No sign-up</span><span>Nothing stored</span></div></div>',
         unsafe_allow_html=True,
@@ -376,15 +458,15 @@ def render_folio():
         kb[1].metric("Worst drawdown", f"{p_dd:.1%}", help="Biggest fall from a peak to a low point in the period.")
         kb[2].metric("Beta", f"{beta:.2f}", help="1.0 moves with the benchmark. Above 1 swings more than the market, below 1 swings less.")
 
-        view = st.segmented_control("View", ["Overview", "Risk", "Diversification", "Explore"], default="Overview",
-                                    key="folio_view", label_visibility="collapsed") or "Overview"
+        view = st.session_state.folio_tab
 
-        # ---------------------------------------------------------------
         # VIEWS
         # ---------------------------------------------------------------
 
         # ===================== OVERVIEW =====================
-        if view == "Overview":
+        if view == "Risk Score":
+            render_risk_score(table, p_vol, p_dd, beta, avg_corr, n)
+        elif view == "Overview":
             # What stands out
             st.subheader("What stands out")
             flags = []
@@ -587,7 +669,10 @@ def render_folio():
         )
 
 
-if st.session_state.nav == "Folio":
+if st.session_state.tool == "home":
+    render_home()
+    st.stop()
+if st.session_state.tool == "folio":
     render_folio()
     st.stop()
 
@@ -698,7 +783,12 @@ def go_home():
 
 
 if st.session_state.page == "home":
-    st.markdown('<div class="rw-home-title">RiskWise DCF</div>', unsafe_allow_html=True)
+    if st.session_state.dcf_tab == "Games":
+        render_games_tab()
+        st.stop()
+    if st.session_state.dcf_tab != "Overview":
+        st.info(f"Pick a company below to open {st.session_state.dcf_tab}.")
+    st.markdown('<div class="rw-home-title">Value a company</div>', unsafe_allow_html=True)
     st.markdown(
         '<div style="text-align:center; margin:6px 0 22px 0; color:#9AA4B2; font-size:1.1rem;">'
         "Learn how a company is valued, and why. Type a company below to begin."
@@ -934,7 +1024,7 @@ def dcf_value(fcf0, growth, wacc, terminal_g, years, net_debt, shares):
 st.sidebar.header("Inputs")
 
 
-st.sidebar.button("← Back to home", on_click=go_home, use_container_width=True)
+st.sidebar.button("← Change company", on_click=go_home, use_container_width=True)
 ticker = st.session_state.ticker
 st.sidebar.markdown(f"**Analyzing: {ticker}**")
 try:
@@ -1302,7 +1392,7 @@ kpi_strip(price, fair_value, upside, fcf0, label, color)
 if bear_val is not None:
     valuation_range(bear_val, fair_value, bull_val, price)
 
-SECTION = st.session_state.nav  # which part of the DCF is open
+SECTION = st.session_state.dcf_tab  # which part of the DCF is open
 
 # ===============================================================
 # OVERVIEW TAB
